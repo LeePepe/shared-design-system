@@ -42,7 +42,7 @@ public struct StrataInlineHint: View {
     public var body: some View {
         Text(hint)
             .font(.caption)
-            .foregroundStyle(theme.accent.opacity(0.65))
+            .foregroundStyle(theme.brandText)
             .lineLimit(1)
             .accessibilityLabel(label)
             .accessibilityValue(hint)

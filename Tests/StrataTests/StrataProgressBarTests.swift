@@ -53,4 +53,35 @@ final class StrataProgressBarTests: XCTestCase {
             }
         }
     }
+
+    func testStatusMetricBadgeAcceptsZeroOfZeroEmptyStateWhilePreservingProgressBarLock() {
+        XCTAssertFalse(StrataProgressBarValue.accepts(value: 0, total: 0))
+        XCTAssertTrue(StrataStatusMetricBadge.accepts(completed: 0, total: 0))
+        XCTAssertFalse(StrataStatusMetricBadge.accepts(completed: nil, total: 0))
+        XCTAssertFalse(StrataStatusMetricBadge.accepts(completed: 1, total: 0))
+        XCTAssertFalse(StrataStatusMetricBadge.accepts(completed: -1, total: 0))
+        XCTAssertFalse(StrataStatusMetricBadge.accepts(completed: 0, total: -1))
+        XCTAssertFalse(StrataStatusMetricBadge.accepts(completed: .nan, total: 0))
+        XCTAssertFalse(StrataStatusMetricBadge.accepts(completed: 0, total: .nan))
+        XCTAssertTrue(StrataStatusMetricBadge.accepts(completed: 3, total: 5))
+        XCTAssertTrue(StrataStatusMetricBadge.accepts(completed: nil, total: 5))
+    }
+
+    @MainActor
+    func testStatusMetricBadgeZeroOfZeroInitializesAndRendersAcrossThemes() throws {
+        for brand in ["ocean", "graphite", "strata-blue"] {
+            for mode in Theme.allCases {
+                let theme = try StrataTheme(theme: mode, brand: brand)
+                let badge = StrataStatusMetricBadge(theme: theme, value: "0/0", progress: 0, total: 0)
+                _ = badge.body
+                if #available(macOS 13, iOS 16, *) {
+                    let renderer = ImageRenderer(content: badge.padding(4).background(theme.surface))
+                    renderer.scale = 2
+                    let image = try XCTUnwrap(renderer.cgImage)
+                    XCTAssertGreaterThan(image.width, 0)
+                    XCTAssertGreaterThanOrEqual(image.height, 48)
+                }
+            }
+        }
+    }
 }

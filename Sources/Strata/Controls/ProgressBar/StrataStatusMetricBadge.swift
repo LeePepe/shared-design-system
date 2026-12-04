@@ -36,9 +36,18 @@ public struct StrataStatusMetricBadge: View {
     private let progress: Double?
     private let total: Double
 
+    static func accepts(completed: Double?, total: Double) -> Bool {
+        StrataProgressBarValue.accepts(value: completed, total: total) ||
+            (completed == 0 && total == 0)
+    }
+
+    static func accepts(value: Double?, total: Double) -> Bool {
+        accepts(completed: value, total: total)
+    }
+
     public init(theme: StrataTheme, value: String, progress: Double?, total: Double) {
-        precondition(StrataProgressBarValue.accepts(value: progress, total: total),
-                     "StrataStatusMetricBadge requires a finite positive total and a finite value or nil.")
+        precondition(Self.accepts(completed: progress, total: total),
+                     "StrataStatusMetricBadge requires a finite positive total and a finite value or nil, or 0 of 0 for an empty state.")
         self.theme = theme
         self.value = value
         self.progress = progress
@@ -46,8 +55,13 @@ public struct StrataStatusMetricBadge: View {
     }
 
     public var body: some View {
+        let isEmptyZeroState = progress == 0 && total == 0
         HStack(alignment: .center, spacing: 4) {
-            StrataProgressRing(theme: theme, value: progress, total: total)
+            StrataProgressRing(
+                theme: theme,
+                value: isEmptyZeroState ? 0 : progress,
+                total: isEmptyZeroState ? 1 : total
+            )
             Text(verbatim: value)
                 .font(.subheadline.monospacedDigit())
                 .foregroundStyle(theme.foreground)
