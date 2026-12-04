@@ -36,12 +36,12 @@ public struct StrataStatusMetricBadge: View {
     private let progress: Double?
     private let total: Double
 
-    static func accepts(completed: Double?, total: Double) -> Bool {
+    nonisolated static func accepts(completed: Double?, total: Double) -> Bool {
         StrataProgressBarValue.accepts(value: completed, total: total) ||
             (completed == 0 && total == 0)
     }
 
-    static func accepts(value: Double?, total: Double) -> Bool {
+    nonisolated static func accepts(value: Double?, total: Double) -> Bool {
         accepts(completed: value, total: total)
     }
 
