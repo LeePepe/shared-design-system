@@ -83,6 +83,50 @@ final class StrataRound4SnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testInlineHintRendersWithBrandTextAcrossThemes() throws {
+        for mode in Theme.allCases {
+            let brandTextToken = try DesignTokens.color("brand.strata-blue.text", theme: mode)
+            let insetSurfaceToken = try DesignTokens.color("product.strata.blue.surface.inset", theme: mode)
+            XCTAssertGreaterThanOrEqual(try brandTextToken.contrast(with: insetSurfaceToken), 4.5)
+
+            let sentinelTheme = try StrataTheme(
+                theme: mode,
+                brand: "strata-blue",
+                color: { id, resolvedMode in
+                    if id == "brand.strata-blue.text" {
+                        return Color(.sRGB, red: 0, green: 1, blue: 0, opacity: 1)
+                    }
+                    return try StrataTokenColor.resolve(id, theme: resolvedMode)
+                },
+                brandColor: { _, _, _ in
+                    Color(.sRGB, red: 1, green: 0, blue: 0, opacity: 1)
+                }
+            )
+            let sentinelImage = try renderedImage(
+                StrataInlineHint(theme: sentinelTheme, label: "重量", hint: "建议 60kg")
+                    .padding(4)
+                    .background(Color(.sRGB, red: 0, green: 0, blue: 0, opacity: 1))
+            )
+            let sentinelPixels = try SnapshotPixels(sentinelImage)
+            var brandTextChannelPixels = 0
+            var accentChannelPixels = 0
+            for y in 0..<sentinelImage.height {
+                for x in 0..<sentinelImage.width {
+                    let rgb = sentinelPixels.rgb(x: x, y: y)
+                    if rgb[1] > 80 && rgb[0] == 0 {
+                        brandTextChannelPixels += 1
+                    }
+                    if rgb[0] > 80 && rgb[1] == 0 {
+                        accentChannelPixels += 1
+                    }
+                }
+            }
+            XCTAssertGreaterThan(brandTextChannelPixels, 20, "StrataInlineHint must render using theme.brandText")
+            XCTAssertEqual(accentChannelPixels, 0, "StrataInlineHint must not render using theme.accent")
+        }
+    }
+
+    @MainActor
     func testHighDensityTabularSnapshotsExportPNGForBothAppearancesAndRTL() throws {
         for mode in Theme.allCases {
             let theme = try StrataTheme(theme: mode, brand: "strata-blue")
