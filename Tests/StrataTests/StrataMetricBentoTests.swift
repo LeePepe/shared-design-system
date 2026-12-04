@@ -117,10 +117,84 @@ final class StrataMetricBentoTests: XCTestCase {
     }
 
     @MainActor
+    func testNarrowCardHeaderTightensAndScalesWithoutHorizontalOverflow() throws {
+        guard #available(macOS 13, iOS 16, *) else { return }
+        for mode in Theme.allCases {
+            let theme = try StrataTheme(theme: mode, brand: "strata-blue")
+            let cardSurface = try BentoHeaderPixels(
+                renderedImage(theme.surface(.card).frame(width: 1, height: 1))
+            ).rgb(x: 0, y: 0)
+
+            // Narrow 169pt card with dense title + multi-field readout:
+            // Both title and primaryReadout apply .minimumScaleFactor(0.85).allowsTightening(true)
+            // without .fixedSize(horizontal: true), so both remain rendered inside the 12pt card padding
+            // with zero margin bleed and locked 22pt header height (46pt total card height -> 92px @2x).
+            let denseHeaderConfig = StrataBentoCardConfiguration(
+                title: "CPU Load",
+                primaryReadout: "168,840.25 / 256,000.00 GB",
+                hostWidth: 169
+            )
+            let denseImage = try renderedImage(StrataBentoCard(theme: theme, configuration: denseHeaderConfig))
+            XCTAssertEqual(denseImage.width, 338)
+            XCTAssertEqual(denseImage.height, 92)
+
+            let densePixels = try BentoHeaderPixels(denseImage)
+            let leftMarginBleed = densePixels.inkPixelCount(inX: 4..<22, inY: 24..<68, excluding: cardSurface)
+            let rightMarginBleed = densePixels.inkPixelCount(inX: 316..<334, inY: 24..<68, excluding: cardSurface)
+            let titleInk = densePixels.inkPixelCount(inX: 24..<100, inY: 24..<68, excluding: cardSurface)
+            let readoutInk = densePixels.inkPixelCount(inX: 120..<314, inY: 24..<68, excluding: cardSurface)
+
+            XCTAssertEqual(leftMarginBleed, 0, "Header text must not overflow into leading 12pt card padding")
+            XCTAssertEqual(rightMarginBleed, 0, "Header text must not overflow into trailing 12pt card padding")
+            XCTAssertGreaterThan(titleInk, 150, "Title must remain visible alongside dense primary readout")
+            XCTAssertGreaterThan(readoutInk, 250, "Primary readout must remain visible inside the narrow card")
+        }
+    }
+
+    @MainActor
     @available(macOS 13, iOS 16, *)
     private func renderedImage<V: View>(_ view: V) throws -> CGImage {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         return try XCTUnwrap(renderer.cgImage)
+    }
+}
+
+@available(macOS 13, iOS 16, *)
+private struct BentoHeaderPixels {
+    let width: Int
+    let bytes: [UInt8]
+
+    init(_ image: CGImage) throws {
+        width = image.width
+        var storage = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        try storage.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress,
+                width: image.width,
+                height: image.height,
+                bitsPerComponent: 8,
+                bytesPerRow: image.width * 4,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        bytes = storage
+    }
+
+    func rgb(x: Int, y: Int) -> [UInt8] {
+        let offset = (y * width + x) * 4
+        return Array(bytes[offset..<(offset + 3)])
+    }
+
+    func inkPixelCount(inX xRange: Range<Int>, inY yRange: Range<Int>, excluding background: [UInt8]) -> Int {
+        var count = 0
+        for y in yRange {
+            for x in xRange where rgb(x: x, y: y) != background {
+                count += 1
+            }
+        }
+        return count
     }
 }
