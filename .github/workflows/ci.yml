@@ -31,7 +31,7 @@ jobs:
       runs-on: xcode-heavy
       meta-runs-on: ci-light
       setup-command: scripts/ci/setup.sh
-      verify-command: trap 'rm -rf .build Packages/DesignTokens/.build Tests/Fixtures/LocalConsumer/.build "${RUNNER_TEMP:-/tmp}"/node-v*.tar.gz' EXIT; export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" NATIVE_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-evidence" TOKENS_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-tokens-evidence"; command -v ci-heavy-lock >/dev/null 2>&1 || { echo "::error::ci-heavy-lock missing on xcode-heavy runner" >&2; exit 1; }; env SDS_CI_HEAVY_LOCK_HELD=1 ci-heavy-lock --pool xcode --slots 2 -- scripts/verify --all && env SDS_CI_HEAVY_LOCK_HELD=1 ci-heavy-lock --pool xcode --slots 2 -- python3 scripts/ci/external-consumer.py --revision "$(git rev-parse HEAD)"
+      verify-command: trap 'rm -rf .build Packages/DesignTokens/.build Tests/Fixtures/LocalConsumer/.build "${RUNNER_TEMP:-/tmp}"/node-v*.tar.gz' EXIT; export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" NATIVE_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-evidence" TOKENS_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-tokens-evidence"; command -v ci-heavy-lock >/dev/null 2>&1 || { echo "::error::ci-heavy-lock missing on xcode-heavy runner" >&2; exit 1; }; env SDS_CI_HEAVY_LOCK_HELD=1 ci-heavy-lock --pool xcode --slots 2 -- scripts/verify --all && env SDS_CI_HEAVY_LOCK_HELD=1 ci-heavy-lock --pool xcode --slots 2 -- python3 scripts/ci/external-consumer.py --revision "$(git rev-parse HEAD)"
       test-command: scripts/verify --layer Tokens
       test-runs-on: ci-light
       contract-audit: true
