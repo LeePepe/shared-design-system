@@ -26,7 +26,7 @@ concurrency:
 jobs:
   quality:
     # shared-ci v0.8.0; required check names and lane commands stay unchanged.
-    uses: LeePepe/shared-ci/.github/workflows/quality.yml@838e10a059979e6732446cb26edc95d173cc7e3a
+    uses: LeePepe/shared-ci/.github/workflows/quality.yml@b97433c8185ac6c7a00c981eaaff5fed2d243e9d
     with:
       runs-on: self-hosted
       setup-command: scripts/ci/setup.sh
