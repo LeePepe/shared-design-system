@@ -110,6 +110,8 @@ class SchemeSelectionTests(unittest.TestCase):
                 output.write_text(content, encoding="utf-8")
                 raise SystemExit(0)
             print(f"executed {scheme}")
+            final_exit = int(os.environ.get("P190_FINAL_TEST_EXIT", "0"))
+            raise SystemExit(final_exit)
         """)
 
     def tearDown(self):
@@ -121,7 +123,8 @@ class SchemeSelectionTests(unittest.TestCase):
         path.chmod(0o755)
 
     def run_helper(self, schemes_json, enumerations, targets=None, simulator_id=None,
-                   devices=None, runner_temp=None):
+                   devices=None, runner_temp=None, heavy_lock_held="1",
+                   path_override=None, final_test_exit=None):
         package = {
             "targets": targets or [
                 {"name": "StrataTests", "type": "test"},
@@ -129,8 +132,13 @@ class SchemeSelectionTests(unittest.TestCase):
             ],
         }
         environment = os.environ.copy()
+        path_value = (
+            path_override
+            if path_override is not None
+            else f"{self.bin}{os.pathsep}{environment['PATH']}"
+        )
         environment.update({
-            "PATH": f"{self.bin}{os.pathsep}{environment['PATH']}",
+            "PATH": path_value,
             "P190_ENUMERATIONS": json.dumps(enumerations),
             "P190_LOG": str(self.log),
             "P190_SWIFT_LOG": str(self.swift_log),
@@ -139,6 +147,12 @@ class SchemeSelectionTests(unittest.TestCase):
             "SWIFT_PACKAGE_ROOT": str(self.root),
         })
         environment.pop("SWIFT_PACKAGE_SIMULATOR_ID", None)
+        environment.pop("SDS_CI_HEAVY_LOCK_HELD", None)
+        environment.pop("P190_FINAL_TEST_EXIT", None)
+        if heavy_lock_held is not None:
+            environment["SDS_CI_HEAVY_LOCK_HELD"] = heavy_lock_held
+        if final_test_exit is not None:
+            environment["P190_FINAL_TEST_EXIT"] = str(final_test_exit)
         if simulator_id is not None:
             environment["SWIFT_PACKAGE_SIMULATOR_ID"] = simulator_id
         if devices is not None:
@@ -625,6 +639,98 @@ class SchemeSelectionTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("found 0", result.stderr)
         self.assert_no_final_test()
+
+    def test_heavy_lock_wraps_xcodebuild_test_actions_and_forwards_exit_codes(self):
+        lock_log = self.root / "heavy-lock.log"
+        self._write_stub("ci-heavy-lock", """
+            #!/usr/bin/env python3
+            import json
+            import os
+            from pathlib import Path
+            import subprocess
+            import sys
+
+            argv = sys.argv[1:]
+            record = {
+                "argv": argv,
+                "held": os.environ.get("SDS_CI_HEAVY_LOCK_HELD"),
+            }
+            with Path(os.environ["P190_LOCK_LOG"]).open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(record) + "\\n")
+            sep = argv.index("--")
+            completed = subprocess.run(argv[sep + 1:])
+            raise SystemExit(completed.returncode)
+        """)
+        os.environ["P190_LOCK_LOG"] = str(lock_log)
+        try:
+            schemes = json.dumps({"workspace": {"name": "Fixture", "schemes": ["Complete"]}})
+            enums = {"Complete": {"output": enumeration("DesignTokensTests", "StrataTests")}}
+
+            result = self.run_helper(schemes, enums, heavy_lock_held=None)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            lock_calls = [
+                json.loads(line)
+                for line in lock_log.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(len(lock_calls), 2)
+            for call in lock_calls:
+                self.assertEqual(call["held"], "1")
+                self.assertEqual(
+                    call["argv"][:6],
+                    ["--pool", "xcode", "--slots", "2", "--", "xcodebuild"],
+                )
+            self.assertIn("-enumerate-tests", lock_calls[0]["argv"])
+            self.assertNotIn("-enumerate-tests", lock_calls[1]["argv"])
+            self.assertIn("test", lock_calls[1]["argv"])
+
+            lock_log.unlink(missing_ok=True)
+            self.log.unlink(missing_ok=True)
+            failed = self.run_helper(
+                schemes, enums, heavy_lock_held=None, final_test_exit=42,
+            )
+            self.assertEqual(failed.returncode, 42)
+        finally:
+            os.environ.pop("P190_LOCK_LOG", None)
+
+    def test_heavy_lock_is_skipped_when_already_held(self):
+        lock_log = self.root / "heavy-lock.log"
+        self._write_stub("ci-heavy-lock", """
+            #!/usr/bin/env python3
+            import os
+            from pathlib import Path
+            Path(os.environ["P190_LOCK_LOG"]).write_text("called\\n", encoding="utf-8")
+            raise SystemExit(99)
+        """)
+        os.environ["P190_LOCK_LOG"] = str(lock_log)
+        try:
+            result = self.run_helper(
+                json.dumps({"workspace": {"name": "Fixture", "schemes": ["Complete"]}}),
+                {"Complete": {"output": enumeration("DesignTokensTests", "StrataTests")}},
+                heavy_lock_held="1",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(lock_log.exists())
+            test_actions = [c for c in self.invocations() if "test" in c]
+            self.assertEqual(len(test_actions), 2)
+        finally:
+            os.environ.pop("P190_LOCK_LOG", None)
+
+    def test_heavy_lock_falls_back_to_direct_xcodebuild_when_absent(self):
+        filtered_dirs = [
+            entry for entry in os.environ.get("PATH", "").split(os.pathsep)
+            if entry and not (Path(entry) / "ci-heavy-lock").exists()
+        ]
+        path_without_lock = os.pathsep.join([str(self.bin), *filtered_dirs])
+        self.assertIsNone(shutil.which("ci-heavy-lock", path=path_without_lock))
+        result = self.run_helper(
+            json.dumps({"workspace": {"name": "Fixture", "schemes": ["Complete"]}}),
+            {"Complete": {"output": enumeration("DesignTokensTests", "StrataTests")}},
+            heavy_lock_held=None,
+            path_override=path_without_lock,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        test_actions = [c for c in self.invocations() if "test" in c]
+        self.assertEqual(len(test_actions), 2)
 
 
 def run_real_fixture():

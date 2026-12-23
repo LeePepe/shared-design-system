@@ -12,6 +12,14 @@ root="${SWIFT_PACKAGE_ROOT:-$(git rev-parse --show-toplevel)}"
 cd "$root"
 mode="${1:?usage: swift-package.sh build|test|ios}"
 
+run_xcodebuild() {
+    if [ "${SDS_CI_HEAVY_LOCK_HELD:-0}" != "1" ] && command -v ci-heavy-lock >/dev/null 2>&1; then
+        SDS_CI_HEAVY_LOCK_HELD=1 ci-heavy-lock --pool xcode --slots 2 -- xcodebuild "$@"
+    else
+        xcodebuild "$@"
+    fi
+}
+
 if [ ! -f Package.swift ]; then
     if [ -n "$(git ls-files Sources Tests)" ]; then
         echo "[swift] Sources/ or Tests/ are tracked but Package.swift is missing" >&2
@@ -141,7 +149,7 @@ PY
         while IFS= read -r candidate; do
             enumeration="$metadata_dir/enumeration-$index.json"
             enumeration_result="$metadata_dir/enumeration-$index.xcresult"
-            if xcodebuild \
+            if run_xcodebuild \
                 -scheme "$candidate" \
                 -destination "id=$device" \
                 -derivedDataPath "$derived_data_dir" \
@@ -286,6 +294,6 @@ PY
         if [ -n "${SWIFT_PACKAGE_RESULT_BUNDLE_PATH:-}" ]; then
             test_args+=(-resultBundlePath "$SWIFT_PACKAGE_RESULT_BUNDLE_PATH")
         fi
-        xcodebuild "${test_args[@]}" test ;;
+        run_xcodebuild "${test_args[@]}" test ;;
     *) echo "[swift] unknown mode: $mode" >&2; exit 2 ;;
 esac
