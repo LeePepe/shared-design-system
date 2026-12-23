@@ -75,6 +75,10 @@ for runtime in sorted(devices, reverse=True):
 sys.exit("no available iPhone simulator")')"
         fi
 
+        # Ensure the selected simulator is booted before test enumeration so cold
+        # runner boots do not race Xcode's test-enumeration launch.
+        xcrun simctl bootstatus "$device" -b >/dev/null 2>&1 || true
+
         # Xcode 26+ may omit the aggregate package scheme until SwiftPM has
         # resolved the package in this checkout. Resolve first so -list sees
         # the complete test-capable scheme in fresh temporary fixtures.

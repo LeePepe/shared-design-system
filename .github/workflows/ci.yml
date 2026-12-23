@@ -30,7 +30,7 @@ jobs:
     with:
       runs-on: self-hosted
       setup-command: scripts/ci/setup.sh
-      verify-command: NATIVE_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-evidence" TOKENS_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-tokens-evidence" scripts/verify --all && NATIVE_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-evidence" python3 scripts/ci/external-consumer.py --revision "$(git rev-parse HEAD)" && rm -rf .build Packages/DesignTokens/.build Tests/Fixtures/LocalConsumer/.build
+      verify-command: trap 'rm -rf .build Packages/DesignTokens/.build Tests/Fixtures/LocalConsumer/.build "${RUNNER_TEMP:-/tmp}"/node-v*.tar.gz' EXIT; export NATIVE_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-evidence" TOKENS_EVIDENCE_DIR="${RUNNER_TEMP:-/tmp}/sds-tokens-evidence"; scripts/verify --all && python3 scripts/ci/external-consumer.py --revision "$(git rev-parse HEAD)"
       test-command: scripts/verify --layer Tokens
       test-runs-on: ubuntu-24.04
       contract-audit: true
