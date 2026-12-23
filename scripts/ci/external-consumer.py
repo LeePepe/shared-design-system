@@ -332,6 +332,9 @@ def main():
 
     try:
         consumer = evidence / "consumer"
+        spm_cache = evidence / "spm-cache"
+        spm_cache.mkdir(parents=True, exist_ok=True)
+        cloned_packages = evidence / "SourcePackages"
         shutil.copytree(repository / "ai/examples/consumer", consumer)
         manifest = consumer / "Package.swift"
         requirement = (
@@ -345,7 +348,8 @@ def main():
                 "fixture must contain exactly one immutable package pin")
         manifest.write_text(content)
 
-        run("swift", ["package", "resolve"], consumer, evidence, receipt)
+        run("swift", ["package", "--cache-path", str(spm_cache), "resolve"],
+            consumer, evidence, receipt)
         resolved = json.loads((consumer / "Package.resolved").read_text())
         pins = parse_resolved_pins(resolved)
         validate_public_resolution(receipt, pins, kind, value)
@@ -399,8 +403,10 @@ def main():
 
         run("python3", [str(checkout / "scripts/ci/check-ai.py")],
             checkout, evidence, receipt)
-        run("swift", ["build"], consumer, evidence, receipt)
-        test_output = run("swift", ["test"], consumer, evidence, receipt)
+        run("swift", ["build", "--cache-path", str(spm_cache)],
+            consumer, evidence, receipt)
+        test_output = run("swift", ["test", "--cache-path", str(spm_cache)],
+                          consumer, evidence, receipt)
         receipt["testCounts"] = parse_test_counts(test_output)
         run(
             "xcodebuild",
@@ -408,6 +414,7 @@ def main():
                 "-quiet", "-scheme", "StrataDesignConsumer",
                 "-destination", "generic/platform=iOS Simulator",
                 "-derivedDataPath", str(evidence / "DerivedData"),
+                "-clonedSourcePackagesDirPath", str(cloned_packages),
                 "CODE_SIGNING_ALLOWED=NO", "build",
             ],
             consumer, evidence, receipt)
@@ -420,7 +427,11 @@ def main():
         write_receipt(receipt_path, receipt)
         raise
     finally:
-        for artifact_dir in (evidence / "DerivedData", evidence / "consumer/.build"):
+        for artifact_dir in (
+                evidence / "DerivedData",
+                evidence / "SourcePackages",
+                evidence / "spm-cache",
+                evidence / "consumer/.build"):
             shutil.rmtree(artifact_dir, ignore_errors=True)
 
     print(
