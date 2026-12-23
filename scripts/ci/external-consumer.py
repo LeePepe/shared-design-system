@@ -335,6 +335,7 @@ def main():
         spm_cache = evidence / "spm-cache"
         spm_cache.mkdir(parents=True, exist_ok=True)
         cloned_packages = evidence / "SourcePackages"
+        xcode_package_cache = evidence / "XcodePackageCache"
         shutil.copytree(repository / "ai/examples/consumer", consumer)
         manifest = consumer / "Package.swift"
         requirement = (
@@ -415,6 +416,7 @@ def main():
                 "-destination", "generic/platform=iOS Simulator",
                 "-derivedDataPath", str(evidence / "DerivedData"),
                 "-clonedSourcePackagesDirPath", str(cloned_packages),
+                "-packageCachePath", str(xcode_package_cache),
                 "CODE_SIGNING_ALLOWED=NO", "build",
             ],
             consumer, evidence, receipt)
@@ -430,6 +432,7 @@ def main():
         for artifact_dir in (
                 evidence / "DerivedData",
                 evidence / "SourcePackages",
+                evidence / "XcodePackageCache",
                 evidence / "spm-cache",
                 evidence / "consumer/.build"):
             shutil.rmtree(artifact_dir, ignore_errors=True)
