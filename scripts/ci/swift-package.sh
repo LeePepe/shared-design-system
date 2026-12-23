@@ -22,10 +22,25 @@ if [ ! -f Package.swift ]; then
 fi
 
 case "$mode" in
-    build) swift build ;;
-    test) swift test ;;
+    build)
+        if [ -n "${RUNNER_TEMP:-}" ]; then
+            swift build --scratch-path "$RUNNER_TEMP/sds-spm-build" --cache-path "$RUNNER_TEMP/sds-spm-cache"
+        else
+            swift build
+        fi ;;
+    test)
+        if [ -n "${RUNNER_TEMP:-}" ]; then
+            swift test --scratch-path "$RUNNER_TEMP/sds-spm-build" --cache-path "$RUNNER_TEMP/sds-spm-cache"
+        else
+            swift test
+        fi ;;
     ios)
-        metadata_dir="$(mktemp -d "${TMPDIR:-/tmp}/swift-package.XXXXXX")"
+        temp_base="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+        metadata_dir="$(mktemp -d "${temp_base%/}/swift-package.XXXXXX")"
+        derived_data_dir="$metadata_dir/DerivedData"
+        spm_cache_dir="$metadata_dir/spm-cache"
+        xcode_pkg_cache_dir="$metadata_dir/XcodePackageCache"
+        mkdir -p "$derived_data_dir" "$spm_cache_dir" "$xcode_pkg_cache_dir"
         trap 'rm -rf "$metadata_dir"' EXIT
         if [ -n "${SWIFT_PACKAGE_SIMULATOR_ID:-}" ]; then
             device="$(xcrun simctl list devices available -j | SWIFT_PACKAGE_SIMULATOR_ID="$SWIFT_PACKAGE_SIMULATOR_ID" python3 -c '
@@ -62,11 +77,15 @@ for runtime in sorted(devices, reverse=True):
 sys.exit("no available iPhone simulator")')"
         fi
 
+        # Ensure the selected simulator is booted before test enumeration so cold
+        # runner boots do not race Xcode's test-enumeration launch.
+        xcrun simctl bootstatus "$device" -b >/dev/null 2>&1 || true
+
         # Xcode 26+ may omit the aggregate package scheme until SwiftPM has
         # resolved the package in this checkout. Resolve first so -list sees
         # the complete test-capable scheme in fresh temporary fixtures.
-        swift package resolve >/dev/null
-        swift package dump-package > "$metadata_dir/package.json"
+        swift package --cache-path "$spm_cache_dir" resolve >/dev/null
+        swift package --cache-path "$spm_cache_dir" dump-package > "$metadata_dir/package.json"
         python3 - "$metadata_dir/package.json" "$metadata_dir/expected-tests.json" <<'PY'
 import json
 import sys
@@ -89,7 +108,7 @@ with open(destination, "w", encoding="utf-8") as stream:
     json.dump(names, stream)
 PY
 
-        xcodebuild -list -json > "$metadata_dir/schemes.json"
+        xcodebuild -list -json -packageCachePath "$xcode_pkg_cache_dir" > "$metadata_dir/schemes.json"
         python3 - "$metadata_dir/schemes.json" "$metadata_dir/schemes.txt" <<'PY'
 import json
 import sys
@@ -125,6 +144,8 @@ PY
             if xcodebuild \
                 -scheme "$candidate" \
                 -destination "id=$device" \
+                -derivedDataPath "$derived_data_dir" \
+                -packageCachePath "$xcode_pkg_cache_dir" \
                 -skipPackagePluginValidation \
                 -collect-test-diagnostics never \
                 -resultBundlePath "$enumeration_result" \
@@ -257,6 +278,8 @@ PY
         test_args=(
             -scheme "$scheme"
             -destination "id=$device"
+            -derivedDataPath "$derived_data_dir"
+            -packageCachePath "$xcode_pkg_cache_dir"
             -skipPackagePluginValidation
             -collect-test-diagnostics never
         )

@@ -121,7 +121,7 @@ class SchemeSelectionTests(unittest.TestCase):
         path.chmod(0o755)
 
     def run_helper(self, schemes_json, enumerations, targets=None, simulator_id=None,
-                   devices=None):
+                   devices=None, runner_temp=None):
         package = {
             "targets": targets or [
                 {"name": "StrataTests", "type": "test"},
@@ -143,6 +143,8 @@ class SchemeSelectionTests(unittest.TestCase):
             environment["SWIFT_PACKAGE_SIMULATOR_ID"] = simulator_id
         if devices is not None:
             environment["P190_DEVICES_JSON"] = json.dumps({"devices": devices})
+        if runner_temp is not None:
+            environment["RUNNER_TEMP"] = str(runner_temp)
         return subprocess.run(
             [HELPER, "ios"],
             text=True,
@@ -208,8 +210,63 @@ class SchemeSelectionTests(unittest.TestCase):
             self.assertIn("-collect-test-diagnostics", command)
             self.assertEqual(command[command.index("-collect-test-diagnostics") + 1],
                              "never")
+            self.assertIn("-derivedDataPath", command)
             self.assertNotIn("-only-testing", command)
             self.assertNotIn("-skip-testing", command)
+
+    def test_bounds_derived_data_under_runner_temp_and_cleans_up(self):
+        runner_temp = self.root / "runner-temp"
+        runner_temp.mkdir()
+        result = self.run_helper(
+            json.dumps({"workspace": {"name": "Fixture",
+                                      "schemes": ["Incomplete", "Complete"]}}),
+            {
+                "Incomplete": {"output": enumeration("StrataTests")},
+                "Complete": {"output": enumeration(
+                    "DesignTokensTests", "StrataTests")},
+            },
+            runner_temp=runner_temp,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        test_actions = [command for command in self.invocations() if "test" in command]
+        self.assertEqual(len(test_actions), 3)
+        derived_paths = set()
+        for command in test_actions:
+            self.assertIn("-derivedDataPath", command)
+            derived_path = Path(command[command.index("-derivedDataPath") + 1])
+            self.assertEqual(derived_path.name, "DerivedData")
+            self.assertEqual(derived_path.parent.parent, runner_temp)
+            self.assertFalse(derived_path.exists())
+            derived_paths.add(derived_path)
+        self.assertEqual(len(derived_paths), 1)
+        self.assertEqual(list(runner_temp.iterdir()), [])
+
+    def test_host_build_and_test_bound_scratch_path_under_runner_temp(self):
+        runner_temp = self.root / "runner-temp"
+        runner_temp.mkdir()
+        for mode in ("build", "test"):
+            with self.subTest(mode=mode):
+                self.swift_log.unlink(missing_ok=True)
+                environment = os.environ.copy()
+                environment.update({
+                    "PATH": f"{self.bin}{os.pathsep}{environment['PATH']}",
+                    "P190_SWIFT_LOG": str(self.swift_log),
+                    "P190_PACKAGE_JSON": "{}",
+                    "SWIFT_PACKAGE_ROOT": str(self.root),
+                    "RUNNER_TEMP": str(runner_temp),
+                })
+                result = subprocess.run(
+                    [HELPER, mode], text=True, capture_output=True, env=environment)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                swift_commands = [
+                    json.loads(line)
+                    for line in self.swift_log.read_text(encoding="utf-8").splitlines()
+                ]
+                self.assertEqual(swift_commands, [[
+                    mode,
+                    "--scratch-path", str(runner_temp / "sds-spm-build"),
+                    "--cache-path", str(runner_temp / "sds-spm-cache"),
+                ]])
 
     def test_resolves_package_before_listing_schemes(self):
         result = self.run_helper(
@@ -221,10 +278,11 @@ class SchemeSelectionTests(unittest.TestCase):
         swift_commands = [
             json.loads(line) for line in self.swift_log.read_text(encoding="utf-8").splitlines()
         ]
-        self.assertEqual(swift_commands[:2], [
-            ["package", "resolve"],
-            ["package", "dump-package"],
-        ])
+        self.assertEqual(len(swift_commands), 2)
+        self.assertEqual(swift_commands[0][:2], ["package", "--cache-path"])
+        self.assertEqual(swift_commands[0][3:], ["resolve"])
+        self.assertEqual(swift_commands[1][:2], ["package", "--cache-path"])
+        self.assertEqual(swift_commands[1][3:], ["dump-package"])
 
     def test_simulator_override_selects_requested_available_iphone(self):
         requested = "486DBAA5-D880-4904-8288-56D29E435538"

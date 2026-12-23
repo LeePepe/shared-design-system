@@ -284,6 +284,17 @@ def validate_success_receipt(receipt):
         raise RuntimeError("external receipt status is not passed")
 
 
+def default_evidence_root(repository, environ=None):
+    env = os.environ if environ is None else environ
+    explicit = env.get("NATIVE_EVIDENCE_DIR")
+    if explicit:
+        return Path(explicit)
+    runner_temp = env.get("RUNNER_TEMP")
+    if runner_temp:
+        return Path(runner_temp) / "shared-design-system-evidence"
+    return repository / ".build/evidence"
+
+
 def main():
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
@@ -297,8 +308,7 @@ def main():
         parser.error("use an immutable 40-character SHA or exact semver")
 
     repository = Path(__file__).resolve().parents[2]
-    evidence_root = Path(os.environ.get(
-        "NATIVE_EVIDENCE_DIR", repository / ".build/evidence"))
+    evidence_root = default_evidence_root(repository)
     evidence_root.mkdir(parents=True, exist_ok=True)
     evidence = Path(tempfile.mkdtemp(
         prefix="native-design-consumer-", dir=evidence_root))
@@ -322,6 +332,10 @@ def main():
 
     try:
         consumer = evidence / "consumer"
+        spm_cache = evidence / "spm-cache"
+        spm_cache.mkdir(parents=True, exist_ok=True)
+        cloned_packages = evidence / "SourcePackages"
+        xcode_package_cache = evidence / "XcodePackageCache"
         shutil.copytree(repository / "ai/examples/consumer", consumer)
         manifest = consumer / "Package.swift"
         requirement = (
@@ -335,7 +349,8 @@ def main():
                 "fixture must contain exactly one immutable package pin")
         manifest.write_text(content)
 
-        run("swift", ["package", "resolve"], consumer, evidence, receipt)
+        run("swift", ["package", "--cache-path", str(spm_cache), "resolve"],
+            consumer, evidence, receipt)
         resolved = json.loads((consumer / "Package.resolved").read_text())
         pins = parse_resolved_pins(resolved)
         validate_public_resolution(receipt, pins, kind, value)
@@ -389,8 +404,10 @@ def main():
 
         run("python3", [str(checkout / "scripts/ci/check-ai.py")],
             checkout, evidence, receipt)
-        run("swift", ["build"], consumer, evidence, receipt)
-        test_output = run("swift", ["test"], consumer, evidence, receipt)
+        run("swift", ["build", "--cache-path", str(spm_cache)],
+            consumer, evidence, receipt)
+        test_output = run("swift", ["test", "--cache-path", str(spm_cache)],
+                          consumer, evidence, receipt)
         receipt["testCounts"] = parse_test_counts(test_output)
         run(
             "xcodebuild",
@@ -398,6 +415,8 @@ def main():
                 "-quiet", "-scheme", "StrataDesignConsumer",
                 "-destination", "generic/platform=iOS Simulator",
                 "-derivedDataPath", str(evidence / "DerivedData"),
+                "-clonedSourcePackagesDirPath", str(cloned_packages),
+                "-packageCachePath", str(xcode_package_cache),
                 "CODE_SIGNING_ALLOWED=NO", "build",
             ],
             consumer, evidence, receipt)
@@ -409,6 +428,14 @@ def main():
         receipt["error"] = f"{type(error).__name__}: {error}"
         write_receipt(receipt_path, receipt)
         raise
+    finally:
+        for artifact_dir in (
+                evidence / "DerivedData",
+                evidence / "SourcePackages",
+                evidence / "XcodePackageCache",
+                evidence / "spm-cache",
+                evidence / "consumer/.build"):
+            shutil.rmtree(artifact_dir, ignore_errors=True)
 
     print(
         f"EXTERNAL_OK: {kind}={value}; receipt={receipt_path}; "
