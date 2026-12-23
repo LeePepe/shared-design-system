@@ -263,7 +263,9 @@ class SchemeSelectionTests(unittest.TestCase):
                     for line in self.swift_log.read_text(encoding="utf-8").splitlines()
                 ]
                 self.assertEqual(swift_commands, [[
-                    mode, "--scratch-path", str(runner_temp / "sds-spm-build")
+                    mode,
+                    "--scratch-path", str(runner_temp / "sds-spm-build"),
+                    "--cache-path", str(runner_temp / "sds-spm-cache"),
                 ]])
 
     def test_resolves_package_before_listing_schemes(self):
@@ -276,10 +278,11 @@ class SchemeSelectionTests(unittest.TestCase):
         swift_commands = [
             json.loads(line) for line in self.swift_log.read_text(encoding="utf-8").splitlines()
         ]
-        self.assertEqual(swift_commands[:2], [
-            ["package", "resolve"],
-            ["package", "dump-package"],
-        ])
+        self.assertEqual(len(swift_commands), 2)
+        self.assertEqual(swift_commands[0][:2], ["package", "--cache-path"])
+        self.assertEqual(swift_commands[0][3:], ["resolve"])
+        self.assertEqual(swift_commands[1][:2], ["package", "--cache-path"])
+        self.assertEqual(swift_commands[1][3:], ["dump-package"])
 
     def test_simulator_override_selects_requested_available_iphone(self):
         requested = "486DBAA5-D880-4904-8288-56D29E435538"

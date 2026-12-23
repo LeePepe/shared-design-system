@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [ -n "${RUNNER_TEMP:-}" ]; then
+    export NPM_CONFIG_CACHE="${NPM_CONFIG_CACHE:-$RUNNER_TEMP/npm-cache}"
+    [ -n "${GITHUB_ENV:-}" ] && echo "NPM_CONFIG_CACHE=$NPM_CONFIG_CACHE" >> "$GITHUB_ENV"
+fi
+
 ensure_headless_chrome() {
     if [ -n "${CHROME_BIN:-}" ]; then
         return 0
