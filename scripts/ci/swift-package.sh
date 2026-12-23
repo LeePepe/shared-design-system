@@ -25,7 +25,10 @@ case "$mode" in
     build) swift build ;;
     test) swift test ;;
     ios)
-        metadata_dir="$(mktemp -d "${TMPDIR:-/tmp}/swift-package.XXXXXX")"
+        temp_base="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+        metadata_dir="$(mktemp -d "${temp_base%/}/swift-package.XXXXXX")"
+        derived_data_dir="$metadata_dir/DerivedData"
+        mkdir -p "$derived_data_dir"
         trap 'rm -rf "$metadata_dir"' EXIT
         if [ -n "${SWIFT_PACKAGE_SIMULATOR_ID:-}" ]; then
             device="$(xcrun simctl list devices available -j | SWIFT_PACKAGE_SIMULATOR_ID="$SWIFT_PACKAGE_SIMULATOR_ID" python3 -c '
@@ -125,6 +128,7 @@ PY
             if xcodebuild \
                 -scheme "$candidate" \
                 -destination "id=$device" \
+                -derivedDataPath "$derived_data_dir" \
                 -skipPackagePluginValidation \
                 -collect-test-diagnostics never \
                 -resultBundlePath "$enumeration_result" \
@@ -257,6 +261,7 @@ PY
         test_args=(
             -scheme "$scheme"
             -destination "id=$device"
+            -derivedDataPath "$derived_data_dir"
             -skipPackagePluginValidation
             -collect-test-diagnostics never
         )

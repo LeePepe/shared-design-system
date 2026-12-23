@@ -284,6 +284,17 @@ def validate_success_receipt(receipt):
         raise RuntimeError("external receipt status is not passed")
 
 
+def default_evidence_root(repository, environ=None):
+    env = os.environ if environ is None else environ
+    explicit = env.get("NATIVE_EVIDENCE_DIR")
+    if explicit:
+        return Path(explicit)
+    runner_temp = env.get("RUNNER_TEMP")
+    if runner_temp:
+        return Path(runner_temp) / "shared-design-system-evidence"
+    return repository / ".build/evidence"
+
+
 def main():
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
@@ -297,8 +308,7 @@ def main():
         parser.error("use an immutable 40-character SHA or exact semver")
 
     repository = Path(__file__).resolve().parents[2]
-    evidence_root = Path(os.environ.get(
-        "NATIVE_EVIDENCE_DIR", repository / ".build/evidence"))
+    evidence_root = default_evidence_root(repository)
     evidence_root.mkdir(parents=True, exist_ok=True)
     evidence = Path(tempfile.mkdtemp(
         prefix="native-design-consumer-", dir=evidence_root))
@@ -409,6 +419,9 @@ def main():
         receipt["error"] = f"{type(error).__name__}: {error}"
         write_receipt(receipt_path, receipt)
         raise
+    finally:
+        for artifact_dir in (evidence / "DerivedData", evidence / "consumer/.build"):
+            shutil.rmtree(artifact_dir, ignore_errors=True)
 
     print(
         f"EXTERNAL_OK: {kind}={value}; receipt={receipt_path}; "
