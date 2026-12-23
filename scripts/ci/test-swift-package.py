@@ -241,6 +241,31 @@ class SchemeSelectionTests(unittest.TestCase):
         self.assertEqual(len(derived_paths), 1)
         self.assertEqual(list(runner_temp.iterdir()), [])
 
+    def test_host_build_and_test_bound_scratch_path_under_runner_temp(self):
+        runner_temp = self.root / "runner-temp"
+        runner_temp.mkdir()
+        for mode in ("build", "test"):
+            with self.subTest(mode=mode):
+                self.swift_log.unlink(missing_ok=True)
+                environment = os.environ.copy()
+                environment.update({
+                    "PATH": f"{self.bin}{os.pathsep}{environment['PATH']}",
+                    "P190_SWIFT_LOG": str(self.swift_log),
+                    "P190_PACKAGE_JSON": "{}",
+                    "SWIFT_PACKAGE_ROOT": str(self.root),
+                    "RUNNER_TEMP": str(runner_temp),
+                })
+                result = subprocess.run(
+                    [HELPER, mode], text=True, capture_output=True, env=environment)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                swift_commands = [
+                    json.loads(line)
+                    for line in self.swift_log.read_text(encoding="utf-8").splitlines()
+                ]
+                self.assertEqual(swift_commands, [[
+                    mode, "--scratch-path", str(runner_temp / "sds-spm-build")
+                ]])
+
     def test_resolves_package_before_listing_schemes(self):
         result = self.run_helper(
             json.dumps({"workspace": {"name": "Fixture", "schemes": ["Complete"]}}),

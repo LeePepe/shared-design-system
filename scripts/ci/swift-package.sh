@@ -22,8 +22,18 @@ if [ ! -f Package.swift ]; then
 fi
 
 case "$mode" in
-    build) swift build ;;
-    test) swift test ;;
+    build)
+        if [ -n "${RUNNER_TEMP:-}" ]; then
+            swift build --scratch-path "$RUNNER_TEMP/sds-spm-build"
+        else
+            swift build
+        fi ;;
+    test)
+        if [ -n "${RUNNER_TEMP:-}" ]; then
+            swift test --scratch-path "$RUNNER_TEMP/sds-spm-build"
+        else
+            swift test
+        fi ;;
     ios)
         temp_base="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
         metadata_dir="$(mktemp -d "${temp_base%/}/swift-package.XXXXXX")"
