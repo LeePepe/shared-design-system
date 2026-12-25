@@ -13,8 +13,8 @@ point here.
 
 ## Protocol
 
-Follow `LeePepe/shared-ci@25177317fce216e4471980d0f375a67de05b4148/ai/agent-protocol.md`
-(https://github.com/LeePepe/shared-ci/blob/25177317fce216e4471980d0f375a67de05b4148/ai/agent-protocol.md).
+Follow `LeePepe/shared-ci@5cf248425305d25b6dbcf0fa176bc71d80eaef03/ai/agent-protocol.md`
+(https://github.com/LeePepe/shared-ci/blob/5cf248425305d25b6dbcf0fa176bc71d80eaef03/ai/agent-protocol.md).
 It must be the same SHA as the `uses:` pins in `.github/workflows/`.
 
 ## Verify
@@ -58,7 +58,7 @@ iOS simulator build and test), contract audit, workflow-lint and the PR-body che
 
 ## Dependencies
 
-- `shared-ci` `25177317fce216e4471980d0f375a67de05b4148` — https://github.com/LeePepe/shared-ci/blob/25177317fce216e4471980d0f375a67de05b4148/ai/
+- `shared-ci` `5cf248425305d25b6dbcf0fa176bc71d80eaef03` — https://github.com/LeePepe/shared-ci/blob/5cf248425305d25b6dbcf0fa176bc71d80eaef03/ai/
 - `Strata` depends on the repository-local `DesignTokens` target.
 - The root package publishes both stable products from one exact
   `shared-design-system` revision. The nested npm artifact remains

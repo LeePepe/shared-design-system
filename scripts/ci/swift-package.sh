@@ -8,16 +8,15 @@
 # without a manifest (that fails).
 set -euo pipefail
 
+unset CDPATH
+script_path="$(cd -P -- "$(dirname -- "$0")" && pwd -P)/$(basename -- "$0")"
 root="${SWIFT_PACKAGE_ROOT:-$(git rev-parse --show-toplevel)}"
-cd "$root"
+cd -P -- "$root"
+root="$(pwd -P)"
 mode="${1:?usage: swift-package.sh build|test|ios}"
 
 run_xcodebuild() {
-    if [ "${SDS_CI_HEAVY_LOCK_HELD:-0}" != "1" ] && command -v ci-heavy-lock >/dev/null 2>&1; then
-        SDS_CI_HEAVY_LOCK_HELD=1 ci-heavy-lock --pool xcode --slots 2 -- xcodebuild "$@"
-    else
-        xcodebuild "$@"
-    fi
+    xcodebuild "$@"
 }
 
 if [ ! -f Package.swift ]; then
@@ -43,6 +42,10 @@ case "$mode" in
             swift test
         fi ;;
     ios)
+        if [ "${SDS_CI_HEAVY_LOCK_HELD:-0}" != "1" ] && lock_bin="$(command -v ci-heavy-lock 2>/dev/null)"; then
+            exec env SDS_CI_HEAVY_LOCK_HELD=1 SWIFT_PACKAGE_ROOT="$root" \
+                "$lock_bin" --pool xcode --slots 2 -- "$script_path" "$@"
+        fi
         temp_base="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
         metadata_dir="$(mktemp -d "${temp_base%/}/swift-package.XXXXXX")"
         derived_data_dir="$metadata_dir/DerivedData"

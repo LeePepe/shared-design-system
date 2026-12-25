@@ -640,7 +640,7 @@ class SchemeSelectionTests(unittest.TestCase):
         self.assertIn("found 0", result.stderr)
         self.assert_no_final_test()
 
-    def test_heavy_lock_wraps_xcodebuild_test_actions_and_forwards_exit_codes(self):
+    def test_heavy_lock_wraps_ios_mode_once_and_forwards_exit_codes(self):
         lock_log = self.root / "heavy-lock.log"
         self._write_stub("ci-heavy-lock", """
             #!/usr/bin/env python3
@@ -657,6 +657,8 @@ class SchemeSelectionTests(unittest.TestCase):
             }
             with Path(os.environ["P190_LOCK_LOG"]).open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps(record) + "\\n")
+            if os.environ.get("P190_LOCK_FAIL"):
+                raise SystemExit(int(os.environ["P190_LOCK_FAIL"]))
             sep = argv.index("--")
             completed = subprocess.run(argv[sep + 1:])
             raise SystemExit(completed.returncode)
@@ -672,16 +674,14 @@ class SchemeSelectionTests(unittest.TestCase):
                 json.loads(line)
                 for line in lock_log.read_text(encoding="utf-8").splitlines()
             ]
-            self.assertEqual(len(lock_calls), 2)
-            for call in lock_calls:
-                self.assertEqual(call["held"], "1")
-                self.assertEqual(
-                    call["argv"][:6],
-                    ["--pool", "xcode", "--slots", "2", "--", "xcodebuild"],
-                )
-            self.assertIn("-enumerate-tests", lock_calls[0]["argv"])
-            self.assertNotIn("-enumerate-tests", lock_calls[1]["argv"])
-            self.assertIn("test", lock_calls[1]["argv"])
+            self.assertEqual(len(lock_calls), 1)
+            self.assertEqual(lock_calls[0]["held"], "1")
+            self.assertEqual(
+                lock_calls[0]["argv"],
+                ["--pool", "xcode", "--slots", "2", "--", str(HELPER.resolve()), "ios"],
+            )
+            test_actions = [c for c in self.invocations() if "test" in c]
+            self.assertEqual(len(test_actions), 2)
 
             lock_log.unlink(missing_ok=True)
             self.log.unlink(missing_ok=True)
@@ -689,8 +689,64 @@ class SchemeSelectionTests(unittest.TestCase):
                 schemes, enums, heavy_lock_held=None, final_test_exit=42,
             )
             self.assertEqual(failed.returncode, 42)
+
+            lock_log.unlink(missing_ok=True)
+            self.log.unlink(missing_ok=True)
+            caller_cwd = ROOT.resolve()
+            rel_root = os.path.relpath(self.root.resolve(), caller_cwd)
+            rel_env = os.environ.copy()
+            rel_env.update({
+                "PATH": f"{self.bin}{os.pathsep}{rel_env['PATH']}",
+                "P190_ENUMERATIONS": json.dumps(enums),
+                "P190_LOG": str(self.log),
+                "P190_SWIFT_LOG": str(self.swift_log),
+                "P190_PACKAGE_JSON": json.dumps({
+                    "targets": [
+                        {"name": "StrataTests", "type": "test"},
+                        {"name": "DesignTokensTests", "type": "test"},
+                    ],
+                }),
+                "P190_SCHEMES_JSON": schemes,
+                "SWIFT_PACKAGE_ROOT": rel_root,
+                "CDPATH": ".",
+            })
+            rel_env.pop("SDS_CI_HEAVY_LOCK_HELD", None)
+            rel_env.pop("SWIFT_PACKAGE_SIMULATOR_ID", None)
+            rel_env.pop("P190_FINAL_TEST_EXIT", None)
+            rel_result = subprocess.run(
+                ["scripts/ci/swift-package.sh", "ios"],
+                cwd=caller_cwd,
+                text=True,
+                capture_output=True,
+                env=rel_env,
+            )
+            self.assertEqual(rel_result.returncode, 0, rel_result.stderr)
+            rel_lock_calls = [
+                json.loads(line)
+                for line in lock_log.read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(len(rel_lock_calls), 1)
+            self.assertEqual(
+                rel_lock_calls[0]["argv"],
+                ["--pool", "xcode", "--slots", "2", "--", str(HELPER.resolve()), "ios"],
+            )
+
+            lock_log.unlink(missing_ok=True)
+            self.log.unlink(missing_ok=True)
+            os.environ["P190_LOCK_FAIL"] = "124"
+            lock_failed = self.run_helper(
+                json.dumps({"workspace": {"name": "Fixture", "schemes": ["Complete", "AlsoComplete"]}}),
+                {
+                    "Complete": {"output": enumeration("DesignTokensTests", "StrataTests")},
+                    "AlsoComplete": {"output": enumeration("DesignTokensTests", "StrataTests")},
+                },
+                heavy_lock_held=None,
+            )
+            self.assertEqual(lock_failed.returncode, 124)
+            self.assertEqual(self.invocations(), [])
         finally:
             os.environ.pop("P190_LOCK_LOG", None)
+            os.environ.pop("P190_LOCK_FAIL", None)
 
     def test_heavy_lock_is_skipped_when_already_held(self):
         lock_log = self.root / "heavy-lock.log"
