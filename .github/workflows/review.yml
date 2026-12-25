@@ -1,12 +1,12 @@
 name: review
 
 # AI review for this repository's PRs.
-# pull_request_target evaluates this file from main, so it takes effect after merge.
-# Codex review runs on this repository's own self-hosted runner, whose service
+# Uses standard `pull_request` so public repositories do not need `pull_request_target`.
+# Codex review runs on this repository's own self-hosted runner (ci-light), whose
 # environment selects the review provider (no launcher script). The hosted Codex
 # completion gate fails closed on any non-success review result.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
     branches: [main]
 
@@ -20,9 +20,10 @@ concurrency:
 
 jobs:
   codex-review-target:
-    # shared-ci v0.8.0; required check names and lane commands stay unchanged.
-    uses: LeePepe/shared-ci/.github/workflows/codex-review.yml@b97433c8185ac6c7a00c981eaaff5fed2d243e9d
+    # Required check names and lane commands stay unchanged.
+    uses: LeePepe/shared-ci/.github/workflows/codex-review.yml@5cf248425305d25b6dbcf0fa176bc71d80eaef03
     with:
+      runs-on: '["self-hosted", "ci-light"]'
       codex-bin: /opt/homebrew/bin/codex
       rules-file: AGENTS.md
       owner-user-id: "13819054"
